@@ -59,3 +59,7 @@ Which follow-up would you like? (A/B/C)
 ## ✨ New Features
 - **Promotional Filtering**: Hide newsletters/offers using content keywords and sender hints.
 - **Time-based Filtering**: Filter emails within a selectable timeframe (1 hour up to multiple days).
+
+
+### Timezone
+Set `TIMEZONE=Asia/Kolkata` in `.env` to show dates in IST. Defaults to IST if unset.

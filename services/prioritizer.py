@@ -1,6 +1,6 @@
-from core.config import IMPORTANT_KEYWORDS, PROMO_KEYWORDS , PROMO_SENDER_HINTS
+from core.config import IMPORTANT_KEYWORDS, PROMO_KEYWORDS
 from dateutil import parser
-from datetime import datetime, timezone
+from datetime import datetime
 
 
 def is_promotional(email: dict) -> bool:
@@ -15,7 +15,7 @@ def is_promotional(email: dict) -> bool:
 
 def filter_by_timeframe(emails: list, hours: int) -> list:
     """Keep emails whose date is within the last `hours` hours."""
-    now = datetime.now(timezone.utc)
+    now = datetime.utcnow()
     kept = []
     for e in emails:
         try:
@@ -36,9 +36,6 @@ def keyword_score(text: str) -> int:
     for k in PROMO_KEYWORDS:
         if k in t:
             score -= 2
-    for k in PROMO_SENDER_HINTS:
-        if k in t:
-            score -= 3  
     return score
 
 def recency_score(date_str: str) -> int:

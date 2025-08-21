@@ -1,12 +1,17 @@
-import streamlit as st
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import streamlit as st
+from dotenv import load_dotenv
+
 from core.logger import setup_logger
 logger = setup_logger(__name__)
+
 from core.config import APP_TITLE
 from services.mail_client import MailClient
-from services.prioritizer import score_email, is_promotional, filter_by_timeframe
+from services.prioritizer import score_email  # is_promotional, filter_by_timeframe no longer needed here
 from providers.ai_provider import AIProvider
-from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -20,14 +25,28 @@ with col2:
 
 # ---- Filtering Controls ----
 st.sidebar.markdown("### Filtering")
-hide_promotions = st.sidebar.checkbox("Hide promotional emails", value=True, help="Filter newsletters/offers/promotions")
-time_unit = st.sidebar.selectbox("Time-based Filtering", ["Off", "Hours", "Days"], index=2, help="Show only recent emails")
-selected_hours = None
-if time_unit == "Hours":
-    selected_hours = st.sidebar.slider("Select hours", min_value=1, max_value=72, value=24, step=1)
-elif time_unit == "Days":
-    days = st.sidebar.slider("Select days", min_value=1, max_value=30, value=7, step=1)
-    selected_hours = days * 24
+hide_promotions = st.sidebar.checkbox(
+    "Hide promotional emails",
+    value=True,
+    help="Filter newsletters/offers/promotions using Gmail categories"
+)
+time_unit = st.sidebar.selectbox(
+    "Time-based Filtering",
+    ["Off", "Hours", "Days"],
+    index=2,
+    help="Use Gmail newer_than to fetch only recent emails"
+)
+time_value = st.sidebar.number_input("How many?", min_value=1, max_value=720, value=24, step=1)
+
+def build_gmail_query() -> str | None:
+    parts: list[str] = []
+    if time_unit == "Hours":
+        parts.append(f"newer_than:{int(time_value)}h")
+    elif time_unit == "Days":
+        parts.append(f"newer_than:{int(time_value)}d")
+    if hide_promotions:
+        parts.append("-category:promotions")
+    return " ".join(parts) if parts else None
 
 st.sidebar.markdown("### Gmail OAuth Setup")
 client_secret_upload = st.sidebar.file_uploader(
@@ -39,10 +58,10 @@ max_fetch = st.sidebar.number_input(
 top_n = st.sidebar.slider("📌 Show top N emails", 1, 50, 10)
 
 # ---------------------- INIT CLIENT ----------------------
-emails = []
-client = None
+emails: list[dict] = []
+client: MailClient | None = None
+
 if client_secret_upload:
-    # Always create a new client when user uploads a new JSON
     st.session_state.client = MailClient(client_secret_upload=client_secret_upload)
 
 if "client" in st.session_state:
@@ -51,7 +70,10 @@ if "client" in st.session_state:
 # ---------------------- FETCH EMAILS ----------------------
 if client:
     try:
-        emails = client.fetch_emails(limit=int(max_fetch))
+        gmail_q = build_gmail_query()
+        # Uses fast headers path under the hood
+        emails = client.fetch_emails(limit=int(max_fetch), q=gmail_q)
+
         try:
             profile = client._ensure_credentials().users().getProfile(userId="me").execute()
             st.sidebar.success(f"✅ Logged in as: {profile.get('emailAddress')}")
@@ -60,11 +82,24 @@ if client:
     except Exception as e:
         st.error(f"❌ Error fetching emails: {e}")
 
-# ---------------------- SCORING ----------------------
+# ---------------------- SCORING + SORT ----------------------
 for e in emails:
     e["score"] = score_email(e)
 
-emails_sorted = sorted(emails, key=lambda x: (x["score"], x.get("date")), reverse=True)
+def _sort_key(e: dict) -> tuple[int, float]:
+    score = e.get("score", 0)
+    # Prefer local date (IST) if present; fallback to UTC "date"
+    date_str = e.get("date_local") or e.get("date")
+    ts = 0.0
+    if date_str:
+        try:
+            # Support both "...Z" and offset forms
+            ts = datetime.fromisoformat(date_str.replace("Z", "+00:00")).timestamp()
+        except Exception:
+            ts = 0.0
+    return (score, ts)
+
+emails_sorted = sorted(emails, key=_sort_key, reverse=True)
 emails_display = emails_sorted[:top_n]
 
 # ---------------------- CUSTOM STYLES ----------------------
@@ -103,11 +138,14 @@ st.markdown(
 
 # ---------------------- DASHBOARD ----------------------
 for e in emails_display:
-    with st.expander(f"📩 {e.get('subject','(no subject)')} — Score: {e['score']}"):
-        st.markdown(f"**From:** {e.get('from')}")
-        st.markdown(f"**Date:** {e.get('date','-')}")
+    subject = e.get("subject") or "(no subject)"
+    score = e.get("score", 0)
+    with st.expander(f"📩 {subject} — Score: {score}"):
+        st.markdown(f"**From:** {e.get('from', '(unknown)')}")
+        # Prefer IST date if present
+        st.markdown(f"**Date:** {e.get('date_local') or e.get('date') or '-'}")
         st.markdown("**Snippet:**")
-        st.write(e.get('snippet',''))
+        st.write(e.get("snippet", ""))
 
         # --- AI Summaries ---
         if "summaries" not in st.session_state:
@@ -117,10 +155,15 @@ for e in emails_display:
 
         with col1:
             if st.button("📝 Summarize", key=f"summ_{e['id']}"):
-                provider = AIProvider()
-                prompt = "Summarize the following email in 2-3 lines.\n\nSubject: " + (e.get('subject','')) + "\n\nBody: " + (e.get('snippet',''))
-                summary = provider.generate(prompt, max_tokens=120)
-                st.session_state["summaries"][e["id"]] = summary
+                try:
+                    provider = AIProvider()
+                    summary = provider.summarize_email(
+                        e.get("subject", ""),
+                        e.get("snippet", "")
+                    )
+                    st.session_state["summaries"][e["id"]] = summary
+                except Exception as gen_err:
+                    st.error(f"AI error: {gen_err}")
 
         if e["id"] in st.session_state["summaries"]:
             st.markdown("**AI Summary:**")
@@ -132,29 +175,52 @@ for e in emails_display:
 
         with col2:
             if st.button("✍️ Draft Reply", key=f"draft_{e['id']}"):
-                provider = AIProvider()
-                prompt = "Write a short professional reply.\n\nSubject: " + (e.get('subject','')) + "\n\nBody: " + (e.get('snippet','')) + "\n\nKeep it concise."
-                draft = provider.generate(prompt)
-                st.session_state["drafts"][e["id"]] = draft
+                try:
+                    provider = AIProvider()
+                    body_for_ai = e.get("body") or e.get("snippet", "")
+                    draft = provider.draft_reply(e.get("subject", ""), body_for_ai)
+                    st.session_state["drafts"][e["id"]] = draft
+                except Exception as gen_err:
+                    st.error(f"AI error: {gen_err}")
 
-        if e["id"] in st.session_state["drafts"]:
-            draft_text = st.text_area(
-                "✍️ Edit Draft",
-                value=st.session_state["drafts"][e["id"]],
-                height=150,
-                key=f"draft_text_{e['id']}",
-            )
+            if e["id"] in st.session_state["drafts"]:
+                draft_text = st.text_area(
+                    "✍️ Edit Draft",
+                    value=st.session_state["drafts"][e["id"]],
+                    height=150,
+                    key=f"draft_text_{e['id']}"
+                )
 
-            with col3:
                 if st.button("📤 Send Reply", key=f"send_{e['id']}"):
                     try:
                         result = client.send_reply(
-                            to_email=e["from"],
-                            subject=e["subject"],
+                            to_email=e.get("from", ""),
+                            subject=e.get("subject", ""),
                             body_text=draft_text,
-                            thread_id=e["threadId"],
+                            thread_id=e.get("threadId", ""),
                         )
                         st.success(f"✅ Reply sent! Gmail ID: {result['id']}")
                         del st.session_state["drafts"][e["id"]]
                     except Exception as send_err:
                         st.error(f"❌ Error sending reply: {send_err}")
+
+        with col3:
+            if st.button("📄 Show Full Mail", key=f"full_{e['id']}"):
+                try:
+                    full = client.get_full_message(e.get("id"))
+                    st.session_state.setdefault("full_mail", {})[e["id"]] = full
+                except Exception as err:
+                    st.error(f"Error fetching full mail: {err}")
+
+            if e.get("id") in st.session_state.get("full_mail", {}):
+                st.markdown("**Full Mail (plain text):**")
+                st.text_area(
+                    "Full Mail",
+                    value=st.session_state["full_mail"][e["id"]],
+                    height=300,
+                    key=f"fullarea_{e['id']}"
+                )
+
+# NOTE:
+# Removed the duplicate fallback block that re-added "Show Full Mail" buttons
+# with the same keys, which caused collisions and double rendering.

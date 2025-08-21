@@ -2,8 +2,10 @@ streamlit
 google-auth
 google-auth-oauthlib
 google-api-python-client
-openai
 python-dotenv
 python-dateutil
 pandas
-langchain 
+langchain
+langchain-google-genai
+google-genai
+html2text
