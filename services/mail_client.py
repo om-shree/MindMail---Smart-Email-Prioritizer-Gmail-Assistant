@@ -34,7 +34,6 @@ class MailClient:
             f.write(content)
         self.client_secret_path = tmp_path
 
-        # Persist token per uploaded client secret
         self.token_path = os.path.join(
             tempfile.gettempdir(),
             f"token_{hash_key}.json"
@@ -42,7 +41,6 @@ class MailClient:
 
         self._service = None
 
-    # ---------- helpers ----------
 
     def _to_local_iso(self, internal_ms: int) -> str:
         """Convert Gmail internalDate (ms) to configured timezone ISO string (defaults to IST)."""
@@ -93,7 +91,6 @@ class MailClient:
         self._service = build("gmail", "v1", credentials=creds)
         return self._service
 
-    # ---------- fast list (headers/snippets) ----------
 
     def fetch_email_headers(
         self,
@@ -108,7 +105,6 @@ class MailClient:
         service = self._ensure_credentials()
         label_ids = label_ids or ["INBOX"]
 
-        # 1) List only message IDs (cheap)
         resp = service.users().messages().list(
             userId="me",
             labelIds=label_ids,
@@ -120,12 +116,10 @@ class MailClient:
         if not ids:
             return []
 
-        # 2) Batch get metadata for each id
         results: Dict[str, Dict] = {}
 
         def _cb(request_id, response, exception):
             if exception is None and response:
-                # Extract headers
                 hdrs = {}
                 for h in (response.get("payload", {}) or {}).get("headers", []):
                     name = (h.get("name") or "").lower()
@@ -167,10 +161,8 @@ class MailClient:
             batch.add(req, request_id=mid)
         batch.execute()
 
-        # Preserve original order from the list() call
         return [results.get(mid, {"id": mid, "error": "no response"}) for mid in ids]
 
-    # Backward-compatible API: previous code called fetch_emails for the list view.
     def fetch_emails(
         self,
         limit: int = 100,
@@ -182,7 +174,6 @@ class MailClient:
         """
         return self.fetch_email_headers(limit=limit, q=q, label_ids=label_ids)
 
-    # ---------- full message (on demand) ----------
 
     def get_full_message(self, message_id: str) -> str:
         """
@@ -199,7 +190,6 @@ class MailClient:
         payload = msg.get("payload", {})
         parts = payload.get("parts", []) or []
 
-        # helpers
         import html
         import re
 
@@ -211,18 +201,15 @@ class MailClient:
                 return ""
 
         def _html_to_text(html_str: str) -> str:
-            # very small heuristic to convert simple HTML to text
             text = re.sub(r"<script[^>]*>.*?</script>", "", html_str, flags=re.S | re.I)
             text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
             text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
             text = re.sub(r"<li>", "- ", text, flags=re.I)
             text = re.sub(r"<[^>]+>", "", text)
             text = html.unescape(text)
-            # collapse multiple newlines
             text = re.sub(r"\n\s*\n+", "\n\n", text)
             return text.strip()
 
-        # traverse parts to find text/plain first
         candidate_html = None
         for part in [payload] + parts:
             mime = part.get("mimeType", "") or ""
@@ -235,7 +222,6 @@ class MailClient:
             if mime.startswith("text/html") and data and not candidate_html:
                 candidate_html = data
 
-            # nested parts
             for sub in part.get("parts", []) or []:
                 smime = sub.get("mimeType", "") or ""
                 sbody = (sub.get("body", {}) or {})
@@ -250,14 +236,11 @@ class MailClient:
         if candidate_html:
             return _html_to_text(_b64_to_text(candidate_html))
 
-        # fallback: use snippet
         return msg.get("snippet", "")
 
-    # For code that expects fetch_full_message()
     def fetch_full_message(self, message_id: str) -> str:
         return self.get_full_message(message_id)
 
-    # ---------- send reply ----------
 
     def send_reply(self, to_email: str, subject: str, body_text: str, thread_id: str):
         """

@@ -6,7 +6,6 @@ class AIProvider:
         if not GEMINI_API_KEY:
             raise ValueError("Gemini API key not found. Set GEMINI_API_KEY in your .env file.")
 
-        # ✅ Explicitly pass the API key (avoids DefaultCredentialsError)
         self.model = ChatGoogleGenerativeAI(
             model=model,
             google_api_key=GEMINI_API_KEY,

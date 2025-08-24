@@ -1,65 +1,181 @@
-# MailMind - Gmail + Multi-Provider AI Integration (Example Implementation)
+📧 MailMind — AI-Powered Gmail Assistant
+🚀 Overview
 
-This updated example implements:
-- Gmail OAuth (InstalledAppFlow) to fetch emails from a user's Gmail account (interactive local flow).
-- Multi-provider AI integration: direct OpenAI usage and optional LangChain integration if you install LangChain.
+MailMind is an AI-powered Gmail assistant that helps users prioritize, summarize, and reply to emails efficiently.
+It integrates directly with the Gmail API and uses Google’s Gemini model (via LangChain) to provide intelligent insights.
 
-IMPORTANT: This is a developer/student example. Do NOT use in production without adding secure storage, error handling, rate limiting, and proper OAuth consent configuration.
+With MailMind, users can:
 
-## What changed vs the dummy example
-- `mail_client.py` now supports Gmail OAuth using a `client_secret.json` file and stores OAuth tokens in `token.json`.
-- `app.py` UI now provides an input to upload your Gmail OAuth `client_secret.json` or specify its path.
-- `ai_provider.py` now supports OpenAI directly and can be swapped to LangChain LLM wrappers if you install LangChain.
+Connect their Gmail securely via OAuth.
 
-## Quick local setup (fetch real Gmail emails)
-1. Create Python virtual environment and activate it:
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate   # Windows PowerShell: venv\Scripts\Activate.ps1
-   ```
-2. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-   Required libraries include `streamlit`, `google-auth`, `google-auth-oauthlib`, `google-api-python-client`, `openai`, and optionally `langchain`.
-3. Prepare Google OAuth credentials:
-   - Go to Google Cloud Console -> APIs & Services -> Credentials.
-   - Create OAuth 2.0 Client ID of type **Desktop app** (or Web if you host) and download the JSON. Save it as `client_secret.json`.
-   - If you plan to deploy, configure OAuth consent screen and authorized redirect URIs.
-4. Run the app:
-   ```bash
-   streamlit run app.py
-   ```
-   In the Streamlit sidebar choose **Gmail** mode and either upload the `client_secret.json` file or paste a local path to it.
-   The first time you run, a browser window will open for Google OAuth consent. After consenting, credentials will be stored in `token.json` in the project folder.
+See prioritized inboxes with urgency scores.
 
-## Notes on scopes and token storage
-- Scopes used: `gmail.readonly`, `gmail.modify`, `gmail.compose` (the example uses readonly + basic compose scope). Adjust scopes to least privilege you need.
-- `token.json` is stored locally — keep it secure. For production use, use secure server-side storage or a secrets manager.
+Filter out promotional emails automatically.
 
-## AI provider setup
-- For OpenAI: set `OPENAI_API_KEY` in your environment or in `.env` file.
-- To enable LangChain wrappers, install `langchain` and a supported LLM connector. Edit `ai_provider.py` as needed for your provider.
+Read full plaintext emails (HTML converted when needed).
 
-## Files of interest
-- `app.py` — Streamlit UI and orchestration
-- `mail_client.py` — Gmail OAuth + fetch logic
-- `ai_provider.py` — Multi-provider LLM wrapper
-- `prioritizer.py` — same explainable scoring
-- `.env.example` — environment variables sample
+Summarize long emails in seconds.
 
-If you want, I can now:
-- A) Walk you step-by-step through creating Google OAuth credentials with screenshots.
-- B) Add full LangChain example code for OpenAI + Anthropic (requires API keys and library versions).
-- C) Package and send a short script to automatically register the Gmail API and create credentials (can't run automatically for you).
+Draft professional replies with customizable tone.
 
-Which follow-up would you like? (A/B/C)    
+Reply directly in Gmail threads from the app.
+
+🏗️ Features
+🔑 Gmail Integration
+
+OAuth2 login via client_secret.json
+
+Token persistence in token.json (auto-refresh when expired)
+
+Fetch headers, snippets, and full body of emails
+
+Send replies directly via Gmail API
+
+📌 Smart Inbox Triage
+
+Priority scoring (1–10) based on:
+
+Urgency keywords (urgent, asap, meeting)
+
+Recency (newer = higher score)
+
+Promotional email detection (keywords + known promo senders: Flipkart, Myntra, Swiggy, etc.)
+
+Time-window filters (last 24h, 7d, etc.)
+
+🤖 AI-Powered Assistance (Gemini via LangChain)
+
+Summarization: Short, concise 2–3 sentence summaries
+
+Reply drafting: Suggests polite, professional replies
+
+Tone control: e.g., formal, friendly, or brief
+
+🖥️ Streamlit Web App
+
+Login with Gmail
+
+Browse prioritized inbox
+
+Open and read full email text
+
+Click Summarize → AI-generated summary
+
+Click Draft Reply → AI-suggested response
+
+Click Send Reply → sends via Gmail API
+
+📊 Logging & Observability
+
+Configurable logging (console + optional file logs)
+
+LangSmith tracing enabled for LLM calls if LANGCHAIN_API_KEY is provided
+
+📂 Project Structure
+.
+├── app.py                  # Streamlit app entry point
+├── core/
+│   ├── config.py           # Configuration (.env loader, constants, keywords)
+│   ├── logger.py           # Centralized logging setup
+├── services/
+│   ├── mail_client.py      # Gmail API client (OAuth, fetch, send)
+│   ├── prioritizer.py      # Email scoring, promo detection
+├── providers/
+│   ├── ai_provider.py      # Gemini LLM integration via LangChain
+├── utils/
+│   ├── attachment_parser.py# Placeholder for future attachment handling
+├── assets/
+│   └── gmail_logo.jpg      # Branding image
+├── requirements.txt        # Python dependencies
+├── .env.example            # Example environment config
+└── README.md               # Project documentation
+
+⚙️ Setup & Installation
+1. Clone the repo
+git clone https://github.com/your-username/mailmind.git
+cd mailmind
+
+2. Install dependencies
+pip install -r requirements.txt
+
+3. Create .env file
+
+Copy .env.example → .env and fill in values:
+
+# App
+APP_TITLE=📧 MailMind — Gmail AI Assistant
+TIMEZONE=Asia/Kolkata
+
+# Gemini LLM
+GEMINI_API_KEY=your_google_gemini_api_key
+GEMINI_MODEL=gemini-pro
+MAX_OUTPUT_TOKENS=512
+TEMPERATURE=0.4
+
+# Logging
+LOG_LEVEL=INFO
+
+# LangSmith (optional)
+LANGCHAIN_API_KEY=your_langsmith_key
+LANGCHAIN_PROJECT=MailMind-Dev
+LANGCHAIN_TRACING_V2=true
+
+4. Add Gmail OAuth credentials
+
+Go to Google Cloud Console
+
+Enable Gmail API
+
+Create OAuth 2.0 Client ID (Desktop App)
+
+Download client_secret.json and place it in the project root
+
+▶️ Running the App
+streamlit run app.py
 
 
-## ✨ New Features
-- **Promotional Filtering**: Hide newsletters/offers using content keywords and sender hints.
-- **Time-based Filtering**: Filter emails within a selectable timeframe (1 hour up to multiple days).
+First run → browser opens Google OAuth login screen
 
+Approve Gmail access → token.json will be saved
 
-### Timezone
-Set `TIMEZONE=Asia/Kolkata` in `.env` to show dates in IST. Defaults to IST if unset.
+Inbox loads with prioritized emails
+
+🖼️ Screenshots (optional section for client PPT)
+
+Login Screen
+
+Prioritized Inbox with Scores
+
+Full Email View
+
+AI Summary + Draft Reply
+
+🔒 Security Notes
+
+Credentials (token.json) are stored locally only.
+
+For production:
+
+Use encrypted secrets storage.
+
+Restrict Gmail OAuth scopes to minimum required.
+
+Consider deploying behind secure login.
+
+Emails are processed locally; AI calls send email content to Gemini API — ensure compliance with data policies.
+
+📈 Roadmap
+
+ Attachment parsing (PDF, Docs, Images → text)
+
+ Multi-account support
+
+ Advanced filters (labels, categories)
+
+ Rich-text/HTML replies
+
+ OpenAI / Anthropic model support
+
+🤝 Contributing
+
+PRs are welcome! Please open issues for bugs or feature requests.

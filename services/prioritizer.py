@@ -57,7 +57,11 @@ def recency_score(date_str: str) -> int:
 
 def score_email(email: dict) -> int:
     base = 5
-    text = ' '.join([email.get('subject',''), email.get('snippet','')])
+    text = ' '.join([
+        email.get('subject', ''),
+        email.get('snippet', ''),
+        email.get('from', '')  
+    ])
     k = keyword_score(text)
     r = recency_score(email.get('date'))
     s = base + k + r

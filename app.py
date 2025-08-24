@@ -10,7 +10,7 @@ logger = setup_logger(__name__)
 
 from core.config import APP_TITLE
 from services.mail_client import MailClient
-from services.prioritizer import score_email  # is_promotional, filter_by_timeframe no longer needed here
+from services.prioritizer import score_email  
 from providers.ai_provider import AIProvider
 
 load_dotenv()
@@ -18,12 +18,10 @@ load_dotenv()
 st.set_page_config(page_title=APP_TITLE, layout="wide")
 st.title(APP_TITLE)
 
-# ---------------------- SIDEBAR ----------------------
 col1, col2, col3 = st.sidebar.columns([1, 3, 1])
 with col2:
     st.image("assets/gmail_logo.jpg", width=100)
 
-# ---- Filtering Controls ----
 st.sidebar.markdown("### Filtering")
 hide_promotions = st.sidebar.checkbox(
     "Hide promotional emails",
@@ -36,7 +34,12 @@ time_unit = st.sidebar.selectbox(
     index=2,
     help="Use Gmail newer_than to fetch only recent emails"
 )
-time_value = st.sidebar.number_input("How many?", min_value=1, max_value=720, value=24, step=1)
+time_value = st.sidebar.number_input(
+    "How many?", 
+    min_value=1, 
+    max_value=720, 
+    value=24, step=1
+)
 
 def build_gmail_query() -> str | None:
     parts: list[str] = []
@@ -57,7 +60,6 @@ max_fetch = st.sidebar.number_input(
 )
 top_n = st.sidebar.slider("📌 Show top N emails", 1, 50, 10)
 
-# ---------------------- INIT CLIENT ----------------------
 emails: list[dict] = []
 client: MailClient | None = None
 
@@ -67,11 +69,9 @@ if client_secret_upload:
 if "client" in st.session_state:
     client = st.session_state.client
 
-# ---------------------- FETCH EMAILS ----------------------
 if client:
     try:
         gmail_q = build_gmail_query()
-        # Uses fast headers path under the hood
         emails = client.fetch_emails(limit=int(max_fetch), q=gmail_q)
 
         try:
@@ -82,18 +82,15 @@ if client:
     except Exception as e:
         st.error(f"❌ Error fetching emails: {e}")
 
-# ---------------------- SCORING + SORT ----------------------
 for e in emails:
     e["score"] = score_email(e)
 
 def _sort_key(e: dict) -> tuple[int, float]:
     score = e.get("score", 0)
-    # Prefer local date (IST) if present; fallback to UTC "date"
     date_str = e.get("date_local") or e.get("date")
     ts = 0.0
     if date_str:
         try:
-            # Support both "...Z" and offset forms
             ts = datetime.fromisoformat(date_str.replace("Z", "+00:00")).timestamp()
         except Exception:
             ts = 0.0
@@ -102,7 +99,6 @@ def _sort_key(e: dict) -> tuple[int, float]:
 emails_sorted = sorted(emails, key=_sort_key, reverse=True)
 emails_display = emails_sorted[:top_n]
 
-# ---------------------- CUSTOM STYLES ----------------------
 st.markdown(
     """
 <style>
@@ -136,18 +132,15 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ---------------------- DASHBOARD ----------------------
 for e in emails_display:
     subject = e.get("subject") or "(no subject)"
     score = e.get("score", 0)
     with st.expander(f"📩 {subject} — Score: {score}"):
         st.markdown(f"**From:** {e.get('from', '(unknown)')}")
-        # Prefer IST date if present
         st.markdown(f"**Date:** {e.get('date_local') or e.get('date') or '-'}")
         st.markdown("**Snippet:**")
         st.write(e.get("snippet", ""))
 
-        # --- AI Summaries ---
         if "summaries" not in st.session_state:
             st.session_state["summaries"] = {}
 
@@ -169,7 +162,6 @@ for e in emails_display:
             st.markdown("**AI Summary:**")
             st.info(st.session_state["summaries"][e["id"]])
 
-        # --- Draft Replies ---
         if "drafts" not in st.session_state:
             st.session_state["drafts"] = {}
 
@@ -221,6 +213,3 @@ for e in emails_display:
                     key=f"fullarea_{e['id']}"
                 )
 
-# NOTE:
-# Removed the duplicate fallback block that re-added "Show Full Mail" buttons
-# with the same keys, which caused collisions and double rendering.
